@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Build It Better – Light SAFE Calculator</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+  input[type=number] { -moz-appearance: textfield; }
+  input[type=number]::-webkit-outer-spin-button,
+  input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+  input:focus { border-color: #b8860b !important; outline: none; box-shadow: 0 0 0 2px rgba(184,134,11,0.15); }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
+
+<script type="text/babel">
+const { useState, useMemo } = React;
+
+let nextId = 2;
+
+const COLORS = {
+  brand: "#b8860b",
+  brandLight: "#d4a843",
+  brandBg: "#faf7f2",
+  cardBg: "#ffffff",
+  cardBorder: "#e8e0d4",
+  text: "#2c2418",
+  textMid: "#6b5d4f",
+  textLight: "#9c8e7e",
+  accent: "#c0392b",
+  founder: "#2c5f7c",
+  priorInvestor: "#6b5d4f",
+  common: "#9c8e7e",
+  investor: "#3a7d44",
+  safes: ["#b8860b", "#c0392b", "#7b5ea7", "#c77839", "#2c7873", "#a35d6e"]
+};
+
+const money = (n) => {
+  if (!n && n !== 0) return "";
+  if (n >= 1e6) return "$" + (n / 1e6).toFixed(1) + "M";
+  if (n >= 1e3) return "$" + (n / 1e3).toFixed(0) + "K";
+  return "$" + n.toLocaleString();
+};
+
+const pct = (n) => (n * 100).toFixed(2) + "%";
+
+function Donut({ segments }) {
+  const total = segments.reduce((s, seg) => s + Math.max(seg.value, 0), 0);
+  if (total === 0) return null;
+  let cum = 0;
+  const R = 80, r = 52, cx = 100, cy = 100;
+
+  return (
+    <svg viewBox="0 0 200 200" style={{ width: 192, height: 192, margin: "0 auto", display: "block" }}>
+      {segments.filter(s => s.value > 0).map((seg, i) => {
+        const start = (cum / total) * 2 * Math.PI - Math.PI / 2;
+        cum += seg.value;
+        const end = (cum / total) * 2 * Math.PI - Math.PI / 2;
+        const large = seg.value / total > 0.5 ? 1 : 0;
+        const gap = 0.01;
+        const s1 = start + (i === 0 ? 0 : gap);
+        const e1 = end - gap;
+        if (e1 <= s1) return null;
+        const d = [
+          "M " + (cx + R * Math.cos(s1)) + " " + (cy + R * Math.sin(s1)),
+          "A " + R + " " + R + " 0 " + large + " 1 " + (cx + R * Math.cos(e1)) + " " + (cy + R * Math.sin(e1)),
+          "L " + (cx + r * Math.cos(e1)) + " " + (cy + r * Math.sin(e1)),
+          "A " + r + " " + r + " 0 " + large + " 0 " + (cx + r * Math.cos(s1)) + " " + (cy + r * Math.sin(s1)),
+          "Z"
+        ].join(" ");
+        return <path key={i} d={d} fill={seg.color} />;
+      })}
+    </svg>
+  );
+}
+
+const S = {
+  page: {
+    minHeight: "100vh",
+    background: COLORS.brandBg,
+    padding: "24px",
+    color: COLORS.text,
+  },
+  container: { maxWidth: 900, margin: "0 auto" },
+  header: { marginBottom: 28, borderBottom: "2px solid " + COLORS.brand, paddingBottom: 16 },
+  brandMark: { display: "flex", alignItems: "center", gap: 10, marginBottom: 6 },
+  logo: {
+    width: 28, height: 28, borderRadius: 6, background: COLORS.brand,
+    display: "flex", alignItems: "center", justifyContent: "center",
+    color: "#fff", fontWeight: 800, fontSize: 14, flexShrink: 0,
+  },
+  brandName: { fontSize: 11, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: COLORS.brand },
+  title: { fontSize: 22, fontWeight: 700, color: COLORS.text, margin: "4px 0 0", lineHeight: 1.2 },
+  subtitle: { fontSize: 13, color: COLORS.textMid, marginTop: 4 },
+  grid: { display: "grid", gridTemplateColumns: "3fr 2fr", gap: 20 },
+  card: { background: COLORS.cardBg, borderRadius: 12, border: "1px solid " + COLORS.cardBorder, padding: 20, marginBottom: 16 },
+  sectionTitle: {
+    fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em",
+    color: COLORS.textMid, marginBottom: 14, display: "flex", alignItems: "center", justifyContent: "space-between",
+  },
+  fieldGrid3: { display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 },
+  fieldGrid2: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 },
+  label: { fontSize: 10, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.06em", color: COLORS.textLight, marginBottom: 4, display: "flex", alignItems: "center", gap: 5 },
+  inputWrap: { position: "relative", marginTop: 4 },
+  input: {
+    width: "100%", border: "1px solid " + COLORS.cardBorder, borderRadius: 8,
+    padding: "8px 10px", fontSize: 13, color: COLORS.text, background: "#fff",
+    outline: "none", boxSizing: "border-box", transition: "border-color 0.15s",
+  },
+  prefix: { position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", color: COLORS.textLight, fontSize: 13, pointerEvents: "none" },
+  suffix: { position: "absolute", right: 10, top: "50%", transform: "translateY(-50%)", color: COLORS.textLight, fontSize: 13, pointerEvents: "none" },
+  addBtn: { fontSize: 11, fontWeight: 600, color: COLORS.brand, background: "none", border: "none", cursor: "pointer", padding: "4px 8px", borderRadius: 6 },
+  safeCard: { border: "1px solid " + COLORS.cardBorder, borderRadius: 10, padding: 16, marginBottom: 10 },
+  safeHeader: { display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 },
+  safeHeaderLeft: { display: "flex", alignItems: "center", gap: 8 },
+  dot: (c) => ({ width: 10, height: 10, borderRadius: "50%", backgroundColor: c, flexShrink: 0 }),
+  safeName: { fontSize: 13, fontWeight: 600, background: "transparent", border: "none", outline: "none", padding: 0, color: COLORS.text, width: 120 },
+  removeBtn: { background: "none", border: "none", color: COLORS.cardBorder, fontSize: 18, cursor: "pointer", lineHeight: 1, padding: 0 },
+  hint: { fontSize: 11, color: COLORS.textLight, marginTop: 8, paddingLeft: 2 },
+  errorHint: { fontSize: 11, color: COLORS.accent, fontWeight: 500, marginTop: 8, paddingLeft: 2 },
+  resultRow: { display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 13, padding: "5px 0" },
+  resultLabel: { display: "flex", alignItems: "center", gap: 8, color: COLORS.textMid },
+  resultValue: { fontFamily: "'SF Mono', 'Fira Code', monospace", fontWeight: 600, color: COLORS.text, fontSize: 13 },
+  divider: { borderTop: "1px solid " + COLORS.cardBorder, margin: "14px 0" },
+  dilutionRow: { display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 13, padding: "4px 0" },
+  dilutionLabel: { color: COLORS.textMid },
+  dilutionValues: { fontFamily: "'SF Mono', 'Fira Code', monospace", fontSize: 12, display: "flex", alignItems: "center", gap: 4 },
+  dilutionBefore: { color: COLORS.textLight },
+  dilutionArrow: { color: COLORS.cardBorder },
+  dilutionAfter: { color: COLORS.text, fontWeight: 600 },
+  dilutionDelta: { color: COLORS.accent, fontSize: 11, marginLeft: 4 },
+  warning: { fontSize: 12, color: "#8a6d00", background: "#fef9e7", borderRadius: 8, padding: "8px 12px", marginTop: 6 },
+  conversionNote: { fontSize: 11, color: COLORS.textLight, padding: "2px 0" },
+  conversionMethod: { fontWeight: 600, color: COLORS.textMid },
+  footer: { textAlign: "center", fontSize: 11, color: COLORS.textLight, marginTop: 24, paddingBottom: 12 },
+  errorBox: { fontSize: 12, color: COLORS.accent, background: "#fdf2f1", borderRadius: 8, padding: "8px 12px" },
+};
+
+// Responsive: override grid on narrow screens
+const mq = window.matchMedia("(max-width: 740px)");
+if (mq.matches) {
+  S.grid.gridTemplateColumns = "1fr";
+}
+mq.addEventListener("change", () => { /* handled by re-render */ });
+
+function NumberInput({ label, value, onChange, prefix, min, step }) {
+  prefix = prefix !== undefined ? prefix : "$";
+  min = min || 0;
+  step = step || 1000;
+  return (
+    <div>
+      <div style={S.label}>{label}</div>
+      <div style={S.inputWrap}>
+        {prefix && <span style={S.prefix}>{prefix}</span>}
+        <input
+          type="number" value={value || ""} min={min} step={step}
+          onChange={(e) => onChange(parseFloat(e.target.value) || 0)}
+          style={Object.assign({}, S.input, prefix ? { paddingLeft: 22 } : {})}
+        />
+      </div>
+    </div>
+  );
+}
+
+function PercentInput({ label, value, onChange, color }) {
+  return (
+    <div>
+      <div style={S.label}>
+        {color && <div style={S.dot(color)} />}
+        {label}
+      </div>
+      <div style={S.inputWrap}>
+        <input
+          type="number" value={value || ""} min={0} max={100} step={1}
+          onChange={(e) => onChange(parseFloat(e.target.value) || 0)}
+          style={Object.assign({}, S.input, { paddingRight: 24 })}
+        />
+        <span style={S.suffix}>%</span>
+      </div>
+    </div>
+  );
+}
+
+function SafeCard({ safe, index, onUpdate, onRemove, canRemove }) {
+  const color = COLORS.safes[index % COLORS.safes.length];
+  return (
+    <div style={S.safeCard}>
+      <div style={S.safeHeader}>
+        <div style={S.safeHeaderLeft}>
+          <div style={S.dot(color)} />
+          <input type="text" value={safe.name} onChange={(e) => onUpdate("name", e.target.value)} style={S.safeName} />
+        </div>
+        {canRemove && <button onClick={onRemove} style={S.removeBtn}>&times;</button>}
+      </div>
+      <div style={S.fieldGrid3}>
+        <NumberInput label="Investment" value={safe.amount} onChange={(v) => onUpdate("amount", v)} step={10000} />
+        <NumberInput label="Valuation Cap" value={safe.cap} onChange={(v) => onUpdate("cap", v)} step={100000} />
+        <NumberInput label="Discount %" value={safe.discount} onChange={(v) => onUpdate("discount", v)} prefix="" min={0} step={1} />
+      </div>
+    </div>
+  );
+}
+
+function App() {
+  const [founderPct, setFounderPct] = useState(80);
+  const [priorInvPct, setPriorInvPct] = useState(10);
+  const [commonPct, setCommonPct] = useState(10);
+  const [safes, setSafes] = useState([{ id: 1, name: "SAFE 1", amount: 500000, cap: 10000000, discount: 0 }]);
+  const [preMoney, setPreMoney] = useState(20000000);
+  const [raised, setRaised] = useState(5000000);
+
+  // Responsive grid
+  const [narrow, setNarrow] = useState(window.innerWidth <= 740);
+  React.useEffect(() => {
+    const handler = () => setNarrow(window.innerWidth <= 740);
+    window.addEventListener("resize", handler);
+    return () => window.removeEventListener("resize", handler);
+  }, []);
+
+  const gridStyle = Object.assign({}, S.grid, narrow ? { gridTemplateColumns: "1fr" } : {});
+
+  const preSafeTotal = founderPct + priorInvPct + commonPct;
+  const preSafeValid = Math.abs(preSafeTotal - 100) < 0.01;
+
+  const addSafe = () => setSafes([...safes, { id: nextId++, name: "SAFE " + (safes.length + 1), amount: 250000, cap: 10000000, discount: 0 }]);
+  const updateSafe = (id, f, v) => setSafes(safes.map((s) => s.id === id ? Object.assign({}, s, { [f]: v }) : s));
+  const removeSafe = (id) => setSafes(safes.filter((s) => s.id !== id));
+
+  const results = useMemo(() => {
+    const postMoney = preMoney + raised;
+    if (postMoney <= 0 || !preSafeValid) return null;
+
+    const fF = founderPct / 100, pF = priorInvPct / 100, cF = commonPct / 100;
+
+    const safeResults = safes.map((safe) => {
+      const capP = safe.cap > 0 ? safe.amount / safe.cap : 0;
+      const discP = safe.discount > 0 && preMoney > 0 ? safe.amount / (preMoney * (1 - safe.discount / 100)) : 0;
+      let preRoundPct, method;
+      if (safe.cap > 0 && safe.discount > 0) {
+        if (capP >= discP) { preRoundPct = capP; method = "cap"; }
+        else { preRoundPct = discP; method = "discount"; }
+      } else if (safe.cap > 0) { preRoundPct = capP; method = "cap"; }
+      else if (safe.discount > 0) { preRoundPct = discP; method = "discount"; }
+      else { preRoundPct = 0; method = "none"; }
+      return Object.assign({}, safe, { preRoundPct: preRoundPct, conversionMethod: method });
+    });
+
+    const totalSafePre = safeResults.reduce((s, r) => s + r.preRoundPct, 0);
+    const rem = Math.max(0, 1 - totalSafePre);
+    const invPct = raised / postMoney;
+    const dil = 1 - invPct;
+
+    return {
+      safes: safeResults.map((r) => Object.assign({}, r, { postRoundPct: r.preRoundPct * dil })),
+      founderPct: fF * rem * dil,
+      priorInvPct: pF * rem * dil,
+      commonPct: cF * rem * dil,
+      investorPct: invPct,
+      totalSafePreRound: totalSafePre,
+      postMoney: postMoney,
+      totalSafeInvestment: safes.reduce((s, safe) => s + safe.amount, 0),
+      founderBefore: fF,
+      priorInvBefore: pF,
+      commonBefore: cF,
+    };
+  }, [safes, preMoney, raised, founderPct, priorInvPct, commonPct, preSafeValid]);
+
+  const segments = results ? [
+    { label: "Founders", value: results.founderPct, color: COLORS.founder },
+    { label: "Prior Investors", value: results.priorInvPct, color: COLORS.priorInvestor },
+    { label: "Non-Founder Common", value: results.commonPct, color: COLORS.common },
+    ...results.safes.map((s, i) => ({ label: s.name, value: s.postRoundPct, color: COLORS.safes[i % COLORS.safes.length] })),
+    { label: "New Investors", value: results.investorPct, color: COLORS.investor }
+  ].filter(s => s.value > 0.0001) : [];
+
+  const warnings = [];
+  if (results && results.totalSafePreRound > 1) warnings.push("SAFE holders own more than 100% pre-round — check your caps.");
+  if (results && results.founderPct < 0.5 * results.founderBefore) warnings.push("Founders lose more than half their ownership through this round.");
+
+  return (
+    <div style={S.page}>
+      <div style={S.container}>
+        <div style={S.header}>
+          <div style={S.brandMark}>
+            <div style={S.logo}>B</div>
+            <span style={S.brandName}>Build It Better</span>
+          </div>
+          <div style={S.title}>Light SAFE Calculator</div>
+          <div style={S.subtitle}>Post-money SAFEs (YC standard). Model how SAFEs convert and dilute existing holders at a priced round.</div>
+        </div>
+
+        <div style={gridStyle}>
+          <div>
+            <div style={S.card}>
+              <div style={S.sectionTitle}>Pre-SAFE Cap Table</div>
+              <div style={S.fieldGrid3}>
+                <PercentInput label="Founders" value={founderPct} onChange={setFounderPct} color={COLORS.founder} />
+                <PercentInput label="Prior Investors" value={priorInvPct} onChange={setPriorInvPct} color={COLORS.priorInvestor} />
+                <PercentInput label="Non-Founder Common" value={commonPct} onChange={setCommonPct} color={COLORS.common} />
+              </div>
+              <div style={preSafeValid ? S.hint : S.errorHint}>
+                {preSafeValid ? "Total: " + preSafeTotal.toFixed(0) + "%" : "Total: " + preSafeTotal.toFixed(1) + "% — must equal 100%"}
+              </div>
+            </div>
+
+            <div style={S.card}>
+              <div style={S.sectionTitle}>
+                <span>SAFEs</span>
+                <button onClick={addSafe} style={S.addBtn}>+ Add SAFE</button>
+              </div>
+              {safes.map((safe, i) => (
+                <SafeCard key={safe.id} safe={safe} index={i}
+                  onUpdate={(f, v) => updateSafe(safe.id, f, v)}
+                  onRemove={() => removeSafe(safe.id)}
+                  canRemove={safes.length > 1} />
+              ))}
+              {results && <div style={S.hint}>Total SAFE investment: {money(results.totalSafeInvestment)}</div>}
+            </div>
+
+            <div style={S.card}>
+              <div style={S.sectionTitle}>Priced Round Terms</div>
+              <div style={S.fieldGrid2}>
+                <NumberInput label="Pre-Money Valuation" value={preMoney} onChange={setPreMoney} step={1000000} />
+                <NumberInput label="New Money Raised" value={raised} onChange={setRaised} step={500000} />
+              </div>
+              {results && <div style={S.hint}>Post-money: {money(results.postMoney)}</div>}
+            </div>
+          </div>
+
+          <div>
+            <div style={S.card}>
+              <div style={S.sectionTitle}>Ownership Post-Round</div>
+              {!preSafeValid && <div style={S.errorBox}>Pre-SAFE cap table must total 100%.</div>}
+              {results && (
+                <React.Fragment>
+                  <Donut segments={segments} />
+                  <div style={{ marginTop: 16 }}>
+                    {segments.map((seg, i) => (
+                      <div key={i} style={S.resultRow}>
+                        <div style={S.resultLabel}>
+                          <div style={S.dot(seg.color)} />
+                          <span>{seg.label}</span>
+                        </div>
+                        <span style={S.resultValue}>{pct(seg.value)}</span>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div style={S.divider} />
+                  <div style={Object.assign({}, S.label, { marginBottom: 10 })}>Dilution from starting %</div>
+                  {[
+                    { label: "Founders", before: results.founderBefore, after: results.founderPct },
+                    { label: "Prior Investors", before: results.priorInvBefore, after: results.priorInvPct },
+                    { label: "Non-Founder Common", before: results.commonBefore, after: results.commonPct }
+                  ].filter(r => r.before > 0).map((row, i) => (
+                    <div key={i} style={S.dilutionRow}>
+                      <span style={S.dilutionLabel}>{row.label}</span>
+                      <span style={S.dilutionValues}>
+                        <span style={S.dilutionBefore}>{pct(row.before)}</span>
+                        <span style={S.dilutionArrow}>{"\u2192"}</span>
+                        <span style={S.dilutionAfter}>{pct(row.after)}</span>
+                        <span style={S.dilutionDelta}>(-{pct(row.before - row.after)})</span>
+                      </span>
+                    </div>
+                  ))}
+
+                  {results.safes.some(s => s.cap > 0 && s.discount > 0) && (
+                    <React.Fragment>
+                      <div style={S.divider} />
+                      <div style={Object.assign({}, S.label, { marginBottom: 6 })}>Conversion method</div>
+                      {results.safes.filter(s => s.cap > 0 && s.discount > 0).map((s, i) => (
+                        <div key={i} style={S.conversionNote}>
+                          {s.name}: via <span style={S.conversionMethod}>{s.conversionMethod}</span>
+                        </div>
+                      ))}
+                    </React.Fragment>
+                  )}
+
+                  {warnings.map((w, i) => (
+                    <div key={i} style={S.warning}>{"\u26A0"} {w}</div>
+                  ))}
+                </React.Fragment>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div style={S.footer}>
+          Post-money SAFE conversion per YC standard. Does not model option pools, pro rata, or MFN provisions.
+          <br/>&copy; Build It Better LLC
+        </div>
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>
